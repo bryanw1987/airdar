@@ -60,12 +60,22 @@
     .leaflet-control-layers-expanded { padding: 8px 12px !important; }
     .leaflet-control-layers label { margin-bottom: 4px; cursor: pointer; }
 
+    /* Center Receiver / Home Dot */
+    .receiver-dot-wrap {
+      display: flex; align-items: center; justify-content: center;
+    }
+    .receiver-dot {
+      width: 14px; height: 14px; border-radius: 50%;
+      background: #38bdf8; border: 2.5px solid #ffffff;
+      box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.35), 0 2px 6px rgba(0,0,0,0.8);
+    }
+
     /* Top-Left Slide-Over Inspector Drawer */
     .top-left-slider {
       position: absolute;
       top: 12px;
       left: 12px;
-      width: 310px;
+      width: 315px;
       max-width: calc(100% - 24px);
       max-height: calc(100% - 24px);
       overflow-y: auto;
@@ -154,13 +164,17 @@
       background: #0b121c; border: 1px solid #243649; border-radius: 6px; padding: 7px 9px;
       margin: 7px 0; display: flex; align-items: center; justify-content: space-between; gap: 6px;
     }
-    .ac-apt-code { font-size: 0.95rem; font-weight: 800; color: #f8fafc; }
-    .ac-apt-name { font-size: 0.68rem; color: #94a3b8; max-width: 105px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ac-apt-code { font-size: 0.96rem; font-weight: 800; color: #f8fafc; }
+    .ac-apt-name { font-size: 0.68rem; color: #94a3b8; max-width: 108px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ac-title { font-size: 1rem; font-weight: 700; color: #38bdf8; }
     .ac-airline { font-weight: 600; color: #f8fafc; margin-bottom: 2px; }
     .ac-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; margin-top: 7px; padding-top: 7px; border-top: 1px solid #22303f; font-size: 0.76rem; }
     .ac-label { color: #94a3b8; }
-    .ext-links { display: flex; gap: 6px; margin-top: 9px; }
+    .legend-note {
+      margin-top: 7px; padding-top: 6px; border-top: 1px solid #1e293b;
+      font-size: 0.7rem; color: #94a3b8; display: flex; justify-content: space-between; gap: 6px;
+    }
+    .ext-links { display: flex; gap: 6px; margin-top: 8px; }
     .ext-link {
       flex: 1; text-align: center; background: #1c2733; color: #7dd3fc; text-decoration: none;
       padding: 5px 6px; border-radius: 5px; font-size: 0.72rem; border: 1px solid #2a3b4d;
@@ -185,7 +199,7 @@
     @media (max-width: 900px) {
       .main-grid { grid-template-columns: 1fr; grid-template-rows: 52vh 1fr; }
       .sidebar { border-left: none; border-top: 1px solid var(--border); }
-      .top-left-slider { width: 275px; }
+      .top-left-slider { width: 280px; }
     }
   </style>
 </head>
@@ -273,7 +287,7 @@
     <div class="modal-box">
       <h3>⚙️ Custom CORS Proxy Setup (Optional)</h3>
       <p style="color:#cbd5e1;font-size:0.8rem;">
-        By default, the radar queries real-time, unfiltered community ADS-B v2 feeds (<strong>adsb.fi</strong> &amp; <strong>airplanes.live</strong>) that support direct browser CORS with sub-second latency. If you want to route directly through <code>api.adsb.lol</code> + <code>/api/0/routeset</code> via a Cloudflare Worker, paste your Worker URL below:
+        By default, the radar uses CORS-enabled live ADS-B v2 feeds (<strong>adsb.fi</strong> &amp; <strong>airplanes.live</strong>) plus <strong>adsbdb.com</strong> for origin/destination airport routes. If you want to route directly through <code>api.adsb.lol</code> via a Cloudflare Worker, paste your Worker URL below:
       </p>
       <pre>export default {
   async fetch(req) {
@@ -535,6 +549,17 @@
       radius: 50 * 1852, color: '#38bdf8', weight: 1.5, fillOpacity: 0.04
     }).addTo(map);
 
+    // Center Receiver / Location Dot Marker
+    const receiverIcon = L.divIcon({
+      className: 'receiver-dot-wrap',
+      html: '<div class="receiver-dot"></div>',
+      iconSize: [18, 18],
+      iconAnchor: [9, 9]
+    });
+    let receiverMarker = L.marker([DEFAULT_LAT, DEFAULT_LON], { icon: receiverIcon, zIndexOffset: -100 })
+      .bindTooltip(`Radar Center (${DEFAULT_LAT.toFixed(4)}, ${DEFAULT_LON.toFixed(4)})`)
+      .addTo(map);
+
     let markersLayer = L.layerGroup().addTo(map);
     let trailsLayer = L.layerGroup().addTo(map);
     let activeRouteLayer = L.layerGroup().addTo(map);
@@ -574,7 +599,6 @@
     document.getElementById('closeSliderBtn').addEventListener('click', () => closeInspector(true));
     clearRouteBtn.addEventListener('click', () => closeInspector(true));
 
-    // Clicking empty map area (where there isn't a plane) closes the top-left slider & clears flight path
     map.on('click', function() {
       if (ignoreNextMapClick) {
         ignoreNextMapClick = false;
@@ -607,11 +631,11 @@
       const last = pts[pts.length - 1];
       if (!last || Math.abs(last[0] - ac.lat) > 0.0005 || Math.abs(last[1] - ac.lon) > 0.0005) {
         pts.push([ac.lat, ac.lon, ac.alt_baro]);
-        if (pts.length > 60) pts.shift();
+        if (pts.length > 80) pts.shift();
       }
     }
 
-    function projectForwardPath(lat, lon, trackDeg, gsKnots, minutes = 15) {
+    function projectForwardPath(lat, lon, trackDeg, gsKnots, minutes = 20) {
       if (typeof trackDeg !== 'number' || typeof gsKnots !== 'number' || gsKnots < 30) return null;
       const distNm = gsKnots * (minutes / 60);
       const R = 3440.065;
@@ -626,6 +650,8 @@
       return [lat2 * 180 / Math.PI, lon2 * 180 / Math.PI];
     }
 
+    // Fetch Origin & Destination route using CORS-enabled adsbdb.com callsign API first,
+    // followed by adsb.lol routeset (when proxy configured) and OpenSky flights fallback.
     async function fetchFlightRoute(ac) {
       const callsign = (ac.flight || '').trim().toUpperCase();
       const hex = (ac.hex || '').trim().toLowerCase();
@@ -633,6 +659,44 @@
       if (!cacheKey) return null;
       if (routeCache[cacheKey]) return routeCache[cacheKey];
 
+      // 1. adsbdb.com public CORS-enabled callsign -> route endpoint (works directly from GitHub Pages with no key)
+      if (callsign && /^[A-Z]{2,3}\d/.test(callsign)) {
+        try {
+          const res = await fetch(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(callsign)}`);
+          if (res.ok) {
+            const json = await res.json();
+            const fr = json?.response?.flightroute;
+            if (fr && (fr.origin || fr.destination)) {
+              const orig = fr.origin;
+              const dest = fr.destination;
+              const origFallback = orig ? lookupAirport(orig.icao_code || orig.iata_code) : null;
+              const destFallback = dest ? lookupAirport(dest.icao_code || dest.iata_code) : null;
+
+              const routeObj = {
+                origin: orig ? {
+                  icao: orig.icao_code || origFallback?.icao || '',
+                  iata: orig.iata_code || orig.icao_code || origFallback?.iata || '?',
+                  name: orig.name || orig.municipality || origFallback?.name || 'Origin',
+                  lat: typeof orig.latitude === 'number' ? orig.latitude : (origFallback?.lat ?? null),
+                  lon: typeof orig.longitude === 'number' ? orig.longitude : (origFallback?.lon ?? null)
+                } : null,
+                dest: dest ? {
+                  icao: dest.icao_code || destFallback?.icao || '',
+                  iata: dest.iata_code || dest.icao_code || destFallback?.iata || '?',
+                  name: dest.name || dest.municipality || destFallback?.name || 'Destination',
+                  lat: typeof dest.latitude === 'number' ? dest.latitude : (destFallback?.lat ?? null),
+                  lon: typeof dest.longitude === 'number' ? dest.longitude : (destFallback?.lon ?? null)
+                } : null,
+                source: 'adsbdb'
+              };
+              routeCache[cacheKey] = routeObj;
+              return routeObj;
+            }
+          }
+        } catch (e) {}
+      }
+
+      // 2. ADSB.lol routeset endpoint (via Cloudflare proxy or direct)
       const base = customProxyUrl ? customProxyUrl.replace(/\/+$/, '') : 'https://api.adsb.lol';
       if (callsign && typeof ac.lat === 'number' && typeof ac.lon === 'number') {
         try {
@@ -671,6 +735,7 @@
         } catch (e) {}
       }
 
+      // 3. OpenSky Network recent flights endpoint for ICAO24 hex
       if (hex) {
         try {
           const nowSec = Math.floor(Date.now() / 1000);
@@ -711,6 +776,9 @@
       return null;
     }
 
+    // Draw:
+    // 1) Solid Blue Past Path: From Takeoff Airport (and/or tracked waypoints) -> Current Position
+    // 2) Dashed Green Projected Path: From Current Position -> Destination Airport (or forward heading vector)
     async function drawSelectedFlightPath(ac, routeInfo) {
       activeRouteLayer.clearLayers();
       if (!selectedHex || typeof ac.lat !== 'number' || typeof ac.lon !== 'number') return;
@@ -721,62 +789,65 @@
         pastPoints = apiPath;
       }
 
-      if (pastPoints.length > 1) {
-        const latlngs = pastPoints.map(p => [p[0], p[1]]);
-        latlngs.push([ac.lat, ac.lon]);
-        L.polyline(latlngs, {
+      const flownLatLngs = [];
+
+      // Start flown path at Origin Airport if known
+      if (routeInfo && routeInfo.origin && typeof routeInfo.origin.lat === 'number' && typeof routeInfo.origin.lon === 'number') {
+        flownLatLngs.push([routeInfo.origin.lat, routeInfo.origin.lon]);
+
+        const origIcon = L.divIcon({
+          className: '',
+          html: `<div class="airport-pin orig">🛫 ${routeInfo.origin.iata}</div>`,
+          iconSize: [60, 22],
+          iconAnchor: [30, 11]
+        });
+        L.marker([routeInfo.origin.lat, routeInfo.origin.lon], { icon: origIcon })
+          .bindTooltip(`Takeoff: ${routeInfo.origin.name} (${routeInfo.origin.icao})`)
+          .addTo(activeRouteLayer);
+      }
+
+      // Append recorded waypoints from takeoff up to current aircraft position
+      if (pastPoints.length > 0) {
+        pastPoints.forEach(p => flownLatLngs.push([p[0], p[1]]));
+      }
+      flownLatLngs.push([ac.lat, ac.lon]);
+
+      if (flownLatLngs.length > 1) {
+        L.polyline(flownLatLngs, {
           color: '#38bdf8',
           weight: 3.5,
           opacity: 0.95
         }).addTo(activeRouteLayer);
       }
 
-      const proj = projectForwardPath(ac.lat, ac.lon, ac.track, ac.gs, 15);
-      if (proj) {
-        L.polyline([[ac.lat, ac.lon], proj], {
-          color: '#f59e0b',
-          weight: 2.5,
-          dashArray: '6, 6',
-          opacity: 0.9
-        }).addTo(activeRouteLayer);
-      }
-
-      if (routeInfo && routeInfo.origin && typeof routeInfo.origin.lat === 'number') {
-        if (pastPoints.length <= 1) {
-          L.polyline([[routeInfo.origin.lat, routeInfo.origin.lon], [ac.lat, ac.lon]], {
-            color: '#38bdf8',
-            weight: 2.5,
-            opacity: 0.75
-          }).addTo(activeRouteLayer);
-        }
-        const origIcon = L.divIcon({
-          className: '',
-          html: `<div class="airport-pin orig">🛫 ${routeInfo.origin.iata}</div>`,
-          iconSize: [58, 22],
-          iconAnchor: [29, 11]
-        });
-        L.marker([routeInfo.origin.lat, routeInfo.origin.lon], { icon: origIcon })
-          .bindTooltip(`Origin: ${routeInfo.origin.name} (${routeInfo.origin.icao})`)
-          .addTo(activeRouteLayer);
-      }
-
-      if (routeInfo && routeInfo.dest && typeof routeInfo.dest.lat === 'number') {
+      // Projected path from current position to Destination Airport (or 20-min heading projection)
+      if (routeInfo && routeInfo.dest && typeof routeInfo.dest.lat === 'number' && typeof routeInfo.dest.lon === 'number') {
         L.polyline([[ac.lat, ac.lon], [routeInfo.dest.lat, routeInfo.dest.lon]], {
           color: '#10b981',
-          weight: 2.5,
-          dashArray: '8, 6',
-          opacity: 0.9
+          weight: 3,
+          dashArray: '8, 7',
+          opacity: 0.95
         }).addTo(activeRouteLayer);
 
         const destIcon = L.divIcon({
           className: '',
           html: `<div class="airport-pin dest">🛬 ${routeInfo.dest.iata}</div>`,
-          iconSize: [58, 22],
-          iconAnchor: [29, 11]
+          iconSize: [60, 22],
+          iconAnchor: [30, 11]
         });
         L.marker([routeInfo.dest.lat, routeInfo.dest.lon], { icon: destIcon })
           .bindTooltip(`Destination: ${routeInfo.dest.name} (${routeInfo.dest.icao})`)
           .addTo(activeRouteLayer);
+      } else {
+        const proj = projectForwardPath(ac.lat, ac.lon, ac.track, ac.gs, 20);
+        if (proj) {
+          L.polyline([[ac.lat, ac.lon], proj], {
+            color: '#f59e0b',
+            weight: 2.5,
+            dashArray: '6, 6',
+            opacity: 0.9
+          }).addTo(activeRouteLayer);
+        }
       }
     }
 
@@ -873,7 +944,7 @@
 
       let routeHtml = '';
       if (routeInfo === undefined) {
-        routeHtml = `<div class="ac-route-banner" style="justify-content:center;color:#94a3b8;font-size:0.74rem;">Checking flight plan & destination...</div>`;
+        routeHtml = `<div class="ac-route-banner" style="justify-content:center;color:#94a3b8;font-size:0.74rem;">Looking up departure &amp; destination...</div>`;
       } else if (routeInfo && (routeInfo.origin || routeInfo.dest)) {
         const origCode = routeInfo.origin?.iata || '???';
         const origName = routeInfo.origin?.name || 'Origin';
@@ -915,6 +986,10 @@
             <div><span class="ac-label">Squawk:</span> ${ac.squawk || '—'}</div>
             <div><span class="ac-label">ICAO Hex:</span> ${cleanHex || '—'}</div>
           </div>
+          <div class="legend-note">
+            <span style="color:#38bdf8;">━ Flown Path</span>
+            <span style="color:#10b981;">┄ Projected Route</span>
+          </div>
           <div class="ext-links">
             <a class="ext-link" href="${psUrl}" target="_blank" rel="noopener">Planespotters</a>
             <a class="ext-link" href="${faUrl}" target="_blank" rel="noopener">FlightAware</a>
@@ -940,7 +1015,6 @@
         routeCache[routeKey] ? Promise.resolve(routeCache[routeKey]) : fetchFlightRoute(ac)
       ]);
 
-      // Only update if this plane is still the selected one
       if (selectedHex === hex) {
         await drawSelectedFlightPath(ac, routeInfo);
         sliderBody.innerHTML = buildInspectorHtml(ac, photoInfo, routeInfo);
@@ -1013,14 +1087,20 @@
       return { ac, sourceName: 'OpenSky Network' };
     }
 
+    function updateCenterIndicators(lat, lon, dist) {
+      rangeCircle.setLatLng([lat, lon]);
+      rangeCircle.setRadius(dist * 1852);
+      receiverMarker.setLatLng([lat, lon]);
+      receiverMarker.setTooltipContent(`Radar Center (${lat.toFixed(4)}, ${lon.toFixed(4)})`);
+    }
+
     async function fetchAircraft() {
       const lat = parseFloat(latInput.value) || DEFAULT_LAT;
       const lon = parseFloat(lonInput.value) || DEFAULT_LON;
       const dist = parseInt(radiusSelect.value, 10) || 50;
       const mode = sourceSelect.value;
 
-      rangeCircle.setLatLng([lat, lon]);
-      rangeCircle.setRadius(dist * 1852);
+      updateCenterIndicators(lat, lon, dist);
       statusText.textContent = `Scanning ${dist} NM around ${lat.toFixed(4)}, ${lon.toFixed(4)}...`;
 
       try {
