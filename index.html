@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Overhead Radar & Route Tracker</title>
+  <title>Overhead Airspace Radar & Route Tracker</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     :root {
@@ -147,7 +147,7 @@
 </head>
 <body>
   <header>
-    <div class="brand">📡 ADSB.lol Overhead Radar</div>
+    <div class="brand">📡 Overhead Airspace Radar</div>
     <div class="controls">
       <label style="font-size:0.78rem;color:var(--text-muted)">Lat:</label>
       <input type="number" id="latInput" step="0.0001" value="40.9554" title="Latitude" />
@@ -160,22 +160,24 @@
         <option value="250">250 NM</option>
       </select>
       <select id="sourceSelect" title="Data Feed Source">
-        <option value="auto" selected>Feed: Auto (ADSB.lol → OpenSky)</option>
-        <option value="adsblol">Feed: ADSB.lol (Direct / Proxy)</option>
-        <option value="opensky">Feed: OpenSky Network (Live)</option>
+        <option value="auto" selected>Feed: Real-Time ADS-B (Auto)</option>
+        <option value="adsbfi">Feed: adsb.fi (Real-Time)</option>
+        <option value="airplaneslive">Feed: airplanes.live (Real-Time)</option>
+        <option value="adsblol">Feed: adsb.lol (Proxy / Direct)</option>
+        <option value="opensky">Feed: OpenSky Network</option>
       </select>
       <button id="trailsBtn" title="Toggle live breadcrumb flight trails on map">〰️ Trails: ON</button>
       <button id="clearRouteBtn" title="Clear selected flight path" style="display:none;color:#7dd3fc;">✖ Clear Path</button>
       <button id="proxyBtn" title="Configure Cloudflare Worker CORS Proxy">⚙️ Proxy</button>
       <button id="geoBtn" title="Use Browser GPS">📍 My Location</button>
       <button id="scanBtn" class="primary">Scan Now</button>
-      <button id="autoBtn">Auto: ON (20s)</button>
+      <button id="autoBtn">Auto: ON (10s)</button>
       <button id="resetBtn" style="color:#fca5a5;">Reset</button>
     </div>
   </header>
 
   <div class="status-bar">
-    <div id="statusText">Initializing live radar feed...</div>
+    <div id="statusText">Initializing real-time ADS-B radar feed...</div>
     <div class="badges">
       <span class="badge"><span class="dot" style="background:var(--accent)"></span> Total: <strong id="totalCount">0</strong></span>
       <span class="badge"><span class="dot" style="background:var(--mil)"></span> Military: <strong id="milCount">0</strong></span>
@@ -214,9 +216,9 @@
   <!-- Cloudflare Worker CORS Proxy Modal -->
   <div class="modal-backdrop" id="proxyModal">
     <div class="modal-box">
-      <h3>⚙️ ADSB.lol CORS Proxy Setup (Optional)</h3>
+      <h3>⚙️ Custom CORS Proxy Setup (Optional)</h3>
       <p style="color:#cbd5e1;font-size:0.8rem;">
-        <code>api.adsb.lol</code> does not send browser CORS headers, so static GitHub Pages sites automatically fall back to live <strong>OpenSky Network</strong> data unless routed through a Cloudflare Worker proxy (which also enables <code>/api/0/routeset</code> origin/destination lookups):
+        By default, the radar queries real-time, unfiltered community ADS-B v2 feeds (<strong>adsb.fi</strong> &amp; <strong>airplanes.live</strong>) that support direct browser CORS with sub-second latency. If you want to route directly through <code>api.adsb.lol</code> + <code>/api/0/routeset</code> via a Cloudflare Worker, paste your Worker URL below:
       </p>
       <pre>export default {
   async fetch(req) {
@@ -242,7 +244,7 @@
     });
   }
 };</pre>
-      <label style="display:block;margin:8px 0 4px;font-size:0.8rem;">Your Worker Base URL (leave blank for OpenSky auto-fallback):</label>
+      <label style="display:block;margin:8px 0 4px;font-size:0.8rem;">Your Worker Base URL (leave blank for built-in real-time feeds):</label>
       <input type="text" id="proxyUrlInput" placeholder="https://adsb-proxy.yourname.workers.dev" style="width:100%;margin-bottom:12px;" />
       <div style="display:flex;justify-content:flex-end;gap:8px;">
         <button id="closeProxyBtn">Cancel</button>
@@ -268,6 +270,7 @@
       'GJS': 'GoJet Airlines (United Express)', 'UCA': 'CommuteAir (United Express)',
       'AWI': 'Air Wisconsin (American Eagle)', 'JIA': 'PSA Airlines (American Eagle)',
       'CPZ': 'Compass Airlines', 'QXE': 'Horizon Air (Alaska)', 'SCX': 'Sun Country Airlines',
+      'MXY': 'Breeze Airways', 'NXT': 'Avelo Airlines',
       'ACA': 'Air Canada', 'ROU': 'Air Canada Rouge', 'JZA': 'Jazz Aviation (Air Canada Express)',
       'WJA': 'WestJet', 'BAW': 'British Airways', 'DLH': 'Lufthansa', 'AFR': 'Air France',
       'KLM': 'KLM Royal Dutch Airlines', 'VIR': 'Virgin Atlantic', 'EIN': 'Aer Lingus',
@@ -282,6 +285,7 @@
       'ATN': 'Air Transport International (Cargo)', 'ABX': 'ABX Air (Cargo)',
       'PAC': 'Polar Air Cargo', 'CLX': 'Cargolux', 'GEC': 'Lufthansa Cargo',
       'EJA': 'NetJets Aviation (Private)', 'LXJ': 'Flexjet (Private)', 'XOJ': 'XOJET Aviation (Private)',
+      'JRE': 'flyExclusive (Private)',
       'RCH': 'USAF Air Mobility Command', 'REACH': 'USAF Air Mobility Command',
       'SAM': 'USAF Special Air Mission (VIP)', 'EXEC': 'US Executive Flight',
       'PAT': 'US Army Priority Air Transport', 'KING': 'USAF Combat Rescue',
@@ -314,10 +318,10 @@
       'H60': 'Sikorsky UH-60 Black Hawk', 'V22': 'Bell Boeing V-22 Osprey',
       'C172': 'Cessna 172 Skyhawk', 'C182': 'Cessna 182 Skylane', 'SR22': 'Cirrus SR22',
       'PA28': 'Piper PA-28 Cherokee', 'PC12': 'Pilatus PC-12', 'GLF5': 'Gulfstream G550',
-      'GLF6': 'Gulfstream G650', 'CL35': 'Bombardier Challenger 350', 'C56X': 'Cessna Citation Excel'
+      'GLF6': 'Gulfstream G650', 'CL35': 'Bombardier Challenger 350', 'C56X': 'Cessna Citation Excel',
+      'LJ31': 'Learjet 31', 'LJ35': 'Learjet 35', 'LJ45': 'Learjet 45', 'E55P': 'Embraer Phenom 300'
     };
 
-    // Major US & International Airports (ICAO -> { iata, name, city, lat, lon }) for route plotting
     const AIRPORTS = {
       'KATL': { iata: 'ATL', name: 'Hartsfield-Jackson Atlanta', lat: 33.6407, lon: -84.4277 },
       'KLAX': { iata: 'LAX', name: 'Los Angeles Intl', lat: 33.9416, lon: -118.4085 },
@@ -351,6 +355,7 @@
       'KBWI': { iata: 'BWI', name: 'Baltimore/Washington Intl', lat: 39.1774, lon: -76.6684 },
       'KDCA': { iata: 'DCA', name: 'Reagan Washington National', lat: 38.8512, lon: -77.0402 },
       'KIAD': { iata: 'IAD', name: 'Washington Dulles Intl', lat: 38.9531, lon: -77.4565 },
+      'KRIC': { iata: 'RIC', name: 'Richmond Intl', lat: 37.5052, lon: -77.3197 },
       'KSLC': { iata: 'SLC', name: 'Salt Lake City Intl', lat: 40.7899, lon: -111.9791 },
       'KSAN': { iata: 'SAN', name: 'San Diego Intl', lat: 32.7338, lon: -117.1933 },
       'KPDX': { iata: 'PDX', name: 'Portland Intl', lat: 45.5898, lon: -122.5951 },
@@ -427,16 +432,16 @@
 
     // Map setup
     const darkRadarLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap | Data: adsb.lol / OpenSky',
+      attribution: '&copy; OpenStreetMap | Live ADS-B v2 Telemetry',
       maxZoom: 19,
       className: 'dark-osm-tiles'
     });
     const streetMapLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap | Data: adsb.lol / OpenSky',
+      attribution: '&copy; OpenStreetMap | Live ADS-B v2 Telemetry',
       maxZoom: 19
     });
     const satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-      attribution: 'Tiles &copy; Esri | Data: adsb.lol / OpenSky',
+      attribution: 'Tiles &copy; Esri | Live ADS-B v2 Telemetry',
       maxZoom: 19
     });
     const satelliteLabelsOverlay = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
@@ -487,8 +492,8 @@
     let selectedHex = null;
 
     const photoCache = {};
-    const routeCache = {};     // callsign -> { origin: AirportObj, dest: AirportObj, source: string }
-    const trackHistory = {};   // hex -> Array<[lat, lon, alt]>
+    const routeCache = {};
+    const trackHistory = {};
     let customProxyUrl = localStorage.getItem('adsb_proxy_url') || '';
 
     const latInput = document.getElementById('latInput');
@@ -514,7 +519,6 @@
       return EMERGENCY_SQUAWKS.has(String(ac.squawk || '').trim());
     }
 
-    // Record live breadcrumb trail points on every scan
     function recordBreadcrumb(ac) {
       const hex = (ac.hex || '').trim().toLowerCase();
       if (!hex || typeof ac.lat !== 'number' || typeof ac.lon !== 'number') return;
@@ -527,11 +531,10 @@
       }
     }
 
-    // Compute projected ground track line (next ~15 mins based on groundspeed & heading)
     function projectForwardPath(lat, lon, trackDeg, gsKnots, minutes = 15) {
       if (typeof trackDeg !== 'number' || typeof gsKnots !== 'number' || gsKnots < 30) return null;
       const distNm = gsKnots * (minutes / 60);
-      const R = 3440.065; // Earth radius in NM
+      const R = 3440.065;
       const brng = trackDeg * Math.PI / 180;
       const lat1 = lat * Math.PI / 180;
       const lon1 = lon * Math.PI / 180;
@@ -543,7 +546,6 @@
       return [lat2 * 180 / Math.PI, lon2 * 180 / Math.PI];
     }
 
-    // Lookup Origin & Destination route via adsb.lol /api/0/routeset (when proxy/direct available) or OpenSky flights API
     async function fetchFlightRoute(ac) {
       const callsign = (ac.flight || '').trim().toUpperCase();
       const hex = (ac.hex || '').trim().toLowerCase();
@@ -581,7 +583,7 @@
                   lat: dest.lat,
                   lon: dest.lon
                 },
-                source: 'ADSB.lol Routeset'
+                source: 'Routeset'
               };
               routeCache[cacheKey] = routeObj;
               return routeObj;
@@ -590,7 +592,7 @@
         } catch (e) {}
       }
 
-      // 2. Try OpenSky Network recent flights endpoint (CORS-friendly) for ICAO24 hex
+      // 2. Try OpenSky Network recent flights endpoint for ICAO24 hex
       if (hex) {
         try {
           const nowSec = Math.floor(Date.now() / 1000);
@@ -599,12 +601,11 @@
           if (res.ok) {
             const flights = await res.json();
             if (Array.isArray(flights) && flights.length > 0) {
-              // Most recent flight leg
               const latest = flights[flights.length - 1];
               if (latest.estDepartureAirport || latest.estArrivalAirport) {
                 const orig = lookupAirport(latest.estDepartureAirport) || { iata: '?', name: 'Unknown Origin', lat: null, lon: null };
                 const dest = lookupAirport(latest.estArrivalAirport) || { iata: 'En Route', name: 'Destination Pending', lat: null, lon: null };
-                const routeObj = { origin: orig, dest: dest, source: 'OpenSky Flight Plan' };
+                const routeObj = { origin: orig, dest: dest, source: 'Flight Plan' };
                 routeCache[cacheKey] = routeObj;
                 return routeObj;
               }
@@ -613,22 +614,10 @@
         } catch (e) {}
       }
 
-      // 3. Fallback for demo sample flights so route plotting can be tested even offline
-      const demoRoutes = {
-        'UAL1492': { origin: lookupAirport('KEWR'), dest: lookupAirport('KORD'), source: 'Sample Route' },
-        'AAL2184': { origin: lookupAirport('KBOS'), dest: lookupAirport('KCLT'), source: 'Sample Route' },
-        'RCH412':  { origin: lookupAirport('KDOV'), dest: lookupAirport('KWRI'), source: 'Sample Military Leg' }
-      };
-      if (demoRoutes[callsign]) {
-        routeCache[cacheKey] = demoRoutes[callsign];
-        return routeCache[cacheKey];
-      }
-
       routeCache[cacheKey] = { origin: null, dest: null };
       return routeCache[cacheKey];
     }
 
-    // Fetch historical breadcrumb track from OpenSky /tracks if available
     async function fetchHistoricalTrack(hex) {
       if (!hex) return null;
       try {
@@ -636,7 +625,6 @@
         if (!res.ok) return null;
         const data = await res.json();
         if (Array.isArray(data.path) && data.path.length > 1) {
-          // Each waypoint: [time, latitude, longitude, baro_altitude, true_track, on_ground]
           return data.path
             .filter(wp => typeof wp[1] === 'number' && typeof wp[2] === 'number')
             .map(wp => [wp[1], wp[2], wp[3]]);
@@ -645,7 +633,6 @@
       return null;
     }
 
-    // Draw selected aircraft's full flight path (past trail + projected heading + origin->destination arc)
     async function drawSelectedFlightPath(ac, routeInfo) {
       activeRouteLayer.clearLayers();
       selectedHex = (ac.hex || '').trim().toLowerCase();
@@ -653,7 +640,6 @@
 
       if (typeof ac.lat !== 'number' || typeof ac.lon !== 'number') return;
 
-      // 1. Try fetching full live flight trail from OpenSky /tracks, merged with local breadcrumbs
       let pastPoints = trackHistory[selectedHex] ? [...trackHistory[selectedHex]] : [];
       const apiPath = await fetchHistoricalTrack(selectedHex);
       if (apiPath && apiPath.length > 1) {
@@ -662,7 +648,6 @@
 
       if (pastPoints.length > 1) {
         const latlngs = pastPoints.map(p => [p[0], p[1]]);
-        // Ensure current position is at tip
         latlngs.push([ac.lat, ac.lon]);
         L.polyline(latlngs, {
           color: '#38bdf8',
@@ -671,7 +656,6 @@
         }).addTo(activeRouteLayer);
       }
 
-      // 2. Projected forward heading vector (next 15 min)
       const proj = projectForwardPath(ac.lat, ac.lon, ac.track, ac.gs, 15);
       if (proj) {
         L.polyline([[ac.lat, ac.lon], proj], {
@@ -682,7 +666,6 @@
         }).addTo(activeRouteLayer);
       }
 
-      // 3. Origin -> Aircraft -> Destination route lines & airport badges
       if (routeInfo && routeInfo.origin && typeof routeInfo.origin.lat === 'number') {
         if (pastPoints.length <= 1) {
           L.polyline([[routeInfo.origin.lat, routeInfo.origin.lon], [ac.lat, ac.lon]], {
@@ -735,16 +718,16 @@
       let path = '';
       let size = 28;
 
-      if (['H60', 'R44', 'R22', 'B06', 'EC35', 'S76', 'V22'].includes(t) || ac.category === 8) {
+      if (['H60', 'R44', 'R22', 'B06', 'EC35', 'S76', 'V22'].includes(t) || ac.category === 8 || ac.category === 'A7') {
         size = 26;
         path = `<path d="M12 3v18M4 12h16M10 6h4v10h-4zM9 20h6" stroke="#08121e" stroke-width="1.4" stroke-linecap="round"/><circle cx="12" cy="12" r="2.2" fill="${color}" stroke="#08121e" stroke-width="1.2"/>`;
-      } else if (['F16', 'F15', 'F18S', 'F35', 'F22', 'T38'].includes(t)) {
+      } else if (['F16', 'F15', 'F18S', 'F35', 'F22', 'T38'].includes(t) || ac.category === 'A6') {
         size = 28;
         path = `<path d="M12 2L14.2 9.5L21 15.5L21 17.5L14 15.5L13.5 19.5L16.5 21.5L16.5 23L12 21.8L7.5 23L7.5 21.5L10.5 19.5L10 15.5L3 17.5L3 15.5L9.8 9.5Z" fill="${color}" stroke="#08121e" stroke-width="1.2" stroke-linejoin="round"/>`;
-      } else if (['C17', 'C130', 'C30J', 'K35R', 'KC46', 'KC10', 'B52', 'B744', 'B748', 'A388', 'B77W', 'B772', 'B788', 'B789', 'A333', 'A359'].includes(t) || mil || ac.category === 5 || ac.category === 6) {
+      } else if (['C17', 'C130', 'C30J', 'K35R', 'KC46', 'KC10', 'B52', 'B744', 'B748', 'A388', 'B77W', 'B772', 'B788', 'B789', 'A333', 'A359'].includes(t) || mil || ac.category === 5 || ac.category === 6 || ac.category === 'A5' || ac.category === 'A4') {
         size = 32;
         path = `<path d="M12 1.8C13.1 1.8 13.7 3 13.7 4.8V9.2L22.5 14V16.2L13.7 13.6V18.8L17.2 21.2V22.8L12 21.4L6.8 22.8V21.2L10.3 18.8V13.6L1.5 16.2V14L10.3 9.2V4.8C10.3 3 10.9 1.8 12 1.8Z" fill="${color}" stroke="#08121e" stroke-width="1.2" stroke-linejoin="round"/>`;
-      } else if (['C172', 'C182', 'SR22', 'PA28', 'PC12', 'BE36', 'DA40'].includes(t) || ac.category === 2) {
+      } else if (['C172', 'C182', 'SR22', 'PA28', 'PC12', 'BE36', 'DA40'].includes(t) || ac.category === 2 || ac.category === 'A1') {
         size = 24;
         path = `<path d="M12 2.5C12.8 2.5 13.3 3.5 13.3 5V9.5L21 11.2V13L13.3 12.4V18.5L16.2 20.5V21.8L12 20.8L7.8 21.8V20.5L10.7 18.5V12.4L3 13V11.2L10.7 9.5V5C10.7 3.5 11.2 2.5 12 2.5Z" fill="${color}" stroke="#08121e" stroke-width="1.2" stroke-linejoin="round"/>`;
       } else {
@@ -878,14 +861,13 @@
       const routeKey = callsign || hex;
 
       selectedHex = hex;
-      render(); // highlight row in table
+      render();
 
       if (marker) {
         marker.setPopupContent(buildPopupHtml(ac, photoCache[photoKey], routeCache[routeKey]));
         marker.openPopup();
       }
 
-      // Fetch route & photo in parallel
       const [photoInfo, routeInfo] = await Promise.all([
         photoCache[photoKey] ? Promise.resolve(photoCache[photoKey]) : fetchAircraftPhoto(ac.hex, ac.r),
         routeCache[routeKey] ? Promise.resolve(routeCache[routeKey]) : fetchFlightRoute(ac)
@@ -896,18 +878,38 @@
       if (marker) {
         marker.setPopupContent(buildPopupHtml(ac, photoInfo, routeInfo));
       }
-      render(); // update route badge in table
+      render();
+    }
+
+    // Real-time community ADS-B Exchange v2 format feeds (CORS-enabled, sub-second live positions)
+    async function fetchFromAdsbFi(lat, lon, dist) {
+      const url = `https://opendata.adsb.fi/api/v2/lat/${lat.toFixed(4)}/lon/${lon.toFixed(4)}/dist/${dist}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`adsb.fi HTTP ${res.status}`);
+      const json = await res.json();
+      const list = Array.isArray(json.aircraft) ? json.aircraft : (Array.isArray(json.ac) ? json.ac : []);
+      return { ac: list, sourceName: 'adsb.fi (Real-Time ADS-B)' };
+    }
+
+    async function fetchFromAirplanesLive(lat, lon, dist) {
+      const cappedDist = Math.min(dist, 250);
+      const url = `https://api.airplanes.live/v2/point/${lat.toFixed(4)}/${lon.toFixed(4)}/${cappedDist}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`airplanes.live HTTP ${res.status}`);
+      const json = await res.json();
+      const list = Array.isArray(json.ac) ? json.ac : (Array.isArray(json.aircraft) ? json.aircraft : []);
+      return { ac: list, sourceName: 'airplanes.live (Real-Time ADS-B)' };
     }
 
     async function fetchFromAdsbLol(lat, lon, dist) {
       const base = customProxyUrl ? customProxyUrl.replace(/\/+$/, '') : 'https://api.adsb.lol';
       const url = `${base}/v2/point/${lat.toFixed(4)}/${lon.toFixed(4)}/${dist}`;
       const res = await fetch(url);
-      if (!res.ok) throw new Error(`ADSB.lol HTTP ${res.status}`);
+      if (!res.ok) throw new Error(`adsb.lol HTTP ${res.status}`);
       const json = await res.json();
       return {
         ac: Array.isArray(json.ac) ? json.ac : [],
-        sourceName: customProxyUrl ? 'ADSB.lol (via Proxy)' : 'ADSB.lol Direct'
+        sourceName: customProxyUrl ? 'adsb.lol (via Proxy)' : 'adsb.lol Direct'
       };
     }
 
@@ -942,7 +944,7 @@
           dbFlags: 0
         }));
 
-      return { ac, sourceName: 'OpenSky Network (Live CORS Feed)' };
+      return { ac, sourceName: 'OpenSky Network' };
     }
 
     async function fetchAircraft() {
@@ -957,16 +959,32 @@
 
       try {
         let result;
-        if (mode === 'opensky') {
-          result = await fetchFromOpenSky(lat, lon, dist);
+        if (mode === 'adsbfi') {
+          result = await fetchFromAdsbFi(lat, lon, dist);
+        } else if (mode === 'airplaneslive') {
+          result = await fetchFromAirplanesLive(lat, lon, dist);
         } else if (mode === 'adsblol') {
           result = await fetchFromAdsbLol(lat, lon, dist);
+        } else if (mode === 'opensky') {
+          result = await fetchFromOpenSky(lat, lon, dist);
         } else {
-          try {
-            result = await fetchFromAdsbLol(lat, lon, dist);
-          } catch (corsErr) {
-            result = await fetchFromOpenSky(lat, lon, dist);
+          // Auto mode: prioritize real-time ADS-B v2 feeds with sub-second positions (custom proxy -> adsb.fi -> airplanes.live -> OpenSky)
+          const providers = [];
+          if (customProxyUrl) providers.push(() => fetchFromAdsbLol(lat, lon, dist));
+          providers.push(() => fetchFromAdsbFi(lat, lon, dist));
+          providers.push(() => fetchFromAirplanesLive(lat, lon, dist));
+          providers.push(() => fetchFromOpenSky(lat, lon, dist));
+
+          let lastErr = null;
+          for (const fn of providers) {
+            try {
+              result = await fn();
+              if (result) break;
+            } catch (e) {
+              lastErr = e;
+            }
           }
+          if (!result) throw lastErr || new Error('All live feeds unreachable');
         }
 
         aircraftData = result.ac;
@@ -974,7 +992,6 @@
         statusText.textContent = `Live • ${result.sourceName} • ${aircraftData.length} aircraft within ${dist} NM • ${new Date().toLocaleTimeString()}`;
         render();
 
-        // Keep selected aircraft path updated on auto-refresh
         if (selectedHex) {
           const activeAc = aircraftData.find(a => (a.hex || '').trim().toLowerCase() === selectedHex);
           if (activeAc) {
@@ -999,7 +1016,6 @@
       ];
       aircraftData.forEach(ac => {
         const hex = ac.hex.toLowerCase();
-        // Seed a realistic short demo breadcrumb tail behind each plane
         const back = projectForwardPath(ac.lat, ac.lon, (ac.track + 180) % 360, ac.gs, 8);
         if (back) trackHistory[hex] = [[back[0], back[1], ac.alt_baro]];
         recordBreadcrumb(ac);
@@ -1053,7 +1069,6 @@
         const routeKey = (ac.flight || '').trim().toUpperCase() || hex;
         const cachedRoute = routeCache[routeKey];
 
-        // Draw live breadcrumb trail for all visible planes if Trails toggle is ON
         if (showAllTrails && trackHistory[hex] && trackHistory[hex].length > 1) {
           const pts = trackHistory[hex].map(p => [p[0], p[1]]);
           L.polyline(pts, {
@@ -1147,7 +1162,7 @@
     const autoBtn = document.getElementById('autoBtn');
     autoBtn.addEventListener('click', () => {
       autoRefresh = !autoRefresh;
-      autoBtn.textContent = autoRefresh ? 'Auto: ON (20s)' : 'Auto: OFF';
+      autoBtn.textContent = autoRefresh ? 'Auto: ON (10s)' : 'Auto: OFF';
       if (autoRefresh) startTimer();
       else clearInterval(timerId);
     });
@@ -1189,7 +1204,7 @@
       clearInterval(timerId);
       timerId = setInterval(() => {
         if (autoRefresh) fetchAircraft();
-      }, 20000);
+      }, 10000);
     }
 
     fetchAircraft();
